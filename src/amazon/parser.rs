@@ -97,6 +97,24 @@ impl Parser {
             }
         }
 
+        // A 200 response without product cards may be a bot check or a layout change,
+        // so don't let it pass silently as "no products".
+        if document.select(&search::RESULT).next().is_none()
+            && document.select(&errors::NO_RESULTS).next().is_none()
+        {
+            let title = document
+                .select(&errors::PAGE_TITLE)
+                .next()
+                .map(|e| e.text().collect::<String>().trim().to_string())
+                .unwrap_or_default();
+            warn!(
+                "No product cards in Amazon's response (page title: {:?}, {} bytes). \
+                It may be a bot check or a changed layout; try again.",
+                title,
+                html.len()
+            );
+        }
+
         // Check for next page
         results.has_more = document.select(&search::NEXT_PAGE).next().is_some();
 
@@ -357,13 +375,15 @@ impl Parser {
             return None;
         }
 
-        // Determine decimal separator based on region
-        let normalized = if self.region.uses_comma_decimal() {
-            // EU format: 1.234,56 -> 1234.56
-            cleaned.replace('.', "").replace(',', ".")
-        } else {
-            // US format: 1,234.56 -> 1234.56
-            cleaned.replace(',', "")
+        // Infer the decimal separator from the text, not the region: Amazon may serve
+        // a page in another language (e.g. amazon.es in English shows "€86.90").
+        // The last separator is decimal only when followed by 1-2 digits.
+        let strip = |s: &str| s.replace(['.', ','], "");
+        let normalized = match cleaned.rfind(['.', ',']) {
+            Some(i) if matches!(cleaned.len() - i - 1, 1 | 2) => {
+                format!("{}.{}", strip(&cleaned[..i]), &cleaned[i + 1..])
+            }
+            _ => strip(cleaned),
         };
 
         normalized.parse().ok()
@@ -527,6 +547,20 @@ mod tests {
         // Japan uses period decimal (no decimals typically)
         let parser = Parser::new(Region::Jp);
         assert_eq!(parser.parse_price_value("¥2,999"), Some(2999.0));
+    }
+
+    #[test]
+    fn test_parse_price_page_language_differs_from_region() {
+        // amazon.es can serve its English page (/-/en/), which uses "€86.90"
+        let es = Parser::new(Region::Es);
+        assert_eq!(es.parse_price_value("€86.90"), Some(86.90));
+        assert_eq!(es.parse_price_value("€1,234.56"), Some(1234.56));
+        assert_eq!(es.parse_price_value("86,90 €"), Some(86.90));
+        assert_eq!(es.parse_price_value("1.234 €"), Some(1234.0));
+        assert_eq!(es.parse_price_value("€1,234"), Some(1234.0));
+        assert_eq!(es.parse_price_value("1.234.567,89 €"), Some(1234567.89));
+        let us = Parser::new(Region::Us);
+        assert_eq!(us.parse_price_value("29,99 $"), Some(29.99));
     }
 
     #[test]

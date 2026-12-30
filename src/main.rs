@@ -125,12 +125,18 @@ async fn main() -> Result<()> {
 
     // Initialize logging
     let filter = if cli.verbose {
-        EnvFilter::new(Level::DEBUG.to_string())
+        EnvFilter::new("debug,selectors=warn")
     } else {
         EnvFilter::from_default_env().add_directive(Level::WARN.into())
-    };
+    }
+    // html5ever warns about malformed markup, which Amazon pages always contain
+    .add_directive("html5ever=error".parse()?);
 
-    tracing_subscriber::fmt().with_env_filter(filter).with_target(false).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .init();
 
     // Load config with layered overrides
     let mut config = Config::load(cli.config.as_deref())?.with_env();

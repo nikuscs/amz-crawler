@@ -334,6 +334,9 @@ pub mod errors {
         .unwrap_or_else(|_| Selector::parse(".s-no-search-results").unwrap())
     });
 
+    /// Page title, used to describe unrecognized pages.
+    pub static PAGE_TITLE: LazyLock<Selector> = LazyLock::new(|| Selector::parse("title").unwrap());
+
     /// Dog page (Amazon's error page).
     pub static DOG_PAGE: LazyLock<Selector> = LazyLock::new(|| {
         Selector::parse(
